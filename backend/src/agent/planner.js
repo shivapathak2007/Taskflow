@@ -9,7 +9,7 @@ export const planStepSchema = z.object({
   description: z.string().min(5).max(500),
   tool_name: z.enum(VALID_TOOLS),
   requires_approval: z.boolean().default(false),
-  suggested_args: z.record(z.any()).default({})
+  suggested_args: z.record(z.any()).nullish().transform((v) => v || {})
 });
 
 export const planResponseSchema = z.object({
@@ -30,7 +30,11 @@ ${getToolDescriptionsForPrompt()}
 Rules:
 1. Break the user's goal into 3 to 6 concrete, ordered steps.
 2. Always use at least 2 real tools (check_weather, web_search, fetch_webpage, calculator_budget, supabase_schedule, commit_or_send_action).
-3. For Event Planning: check weather & search venues/options, calculate budget, synthesize agenda/plan, then commit/send invites via commit_or_send_action.
+3. For Event Planning (meetups, birthdays, parties, celebrations, workshops):
+   - Always check weather for the target city (check_weather).
+   - Search real local venues/areas in that city (web_search).
+   - Calculate a realistic itemized budget & per-person cost (calculator_budget) covering Venue, Food/Cake/Catering, Decor/Supplies, and Buffer (even if the user didn't state a strict budget, compute realistic itemized estimates).
+   - Synthesize a clear "Where / How Much / How to Organize" plan (llm_synthesize), then save/commit via commit_or_send_action.
 4. For Research & Report Building: run web_search, fetch key webpage(s) with fetch_webpage, synthesize a rich markdown report via llm_synthesize, then save it via commit_or_send_action (action_type="save_report").
 5. For Schedule Organizing: inspect existing blocks with supabase_schedule, synthesize non-overlapping ISO time blocks via llm_synthesize, verify conflicts with supabase_schedule, then save via commit_or_send_action (action_type="save_schedule").
 6. Any step using commit_or_send_action MUST have requires_approval = true. Other tools MUST have requires_approval = false.

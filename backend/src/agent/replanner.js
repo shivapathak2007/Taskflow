@@ -13,7 +13,7 @@ const replanSchema = z.object({
         description: z.string().min(5).max(500),
         tool_name: z.enum(VALID_TOOLS),
         requires_approval: z.boolean().default(false),
-        suggested_args: z.record(z.any()).default({})
+        suggested_args: z.record(z.any()).nullish().transform((v) => v || {})
       })
     )
     .min(1)

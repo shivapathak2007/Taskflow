@@ -42,6 +42,11 @@ const MODES = [
 const DEMO_GOALS = [
   {
     mode: 'event',
+    label: 'Birthday Demo',
+    text: 'Organize a 25-person birthday party in Mumbai this Sunday with cake, food, decor, and music—tell me where to host it, total cost breakdown, and step-by-step how to execute it.'
+  },
+  {
+    mode: 'event',
     label: 'Event Demo',
     text: 'Plan a 35-person outdoor AI builder meetup in Bengaluru this Saturday under ₹15,000, check the weather, compute per-person catering budget, draft the agenda, and email invites to builders@example.com.'
   },

@@ -21,11 +21,11 @@ const synthesizeOutputSchema = z.object({
         title: z.string(),
         start_time: z.string(),
         end_time: z.string(),
-        notes: z.string().optional()
+        notes: z.string().nullish()
       })
     )
-    .optional(),
-  event_details: z.record(z.any()).optional()
+    .nullish(),
+  event_details: z.record(z.any()).nullish()
 });
 
 async function appendTrace(supabase, runId, stepId, eventType, payload) {
@@ -115,7 +115,17 @@ Gathered Evidence from Tools: ${JSON.stringify(
 
 async function executePreparedStep(step, args, context, goalText, mode, completedSteps) {
   if (step.tool_name === 'llm_synthesize') {
-    return runSynthesizeStep({ goalText, mode, step, args, completedSteps });
+    const startedAt = Date.now();
+    try {
+      return await runSynthesizeStep({ goalText, mode, step, args, completedSteps });
+    } catch (err) {
+      return {
+        ok: false,
+        replanReason: `Synthesis step failed: ${err.message}`,
+        data: null,
+        durationMs: Date.now() - startedAt
+      };
+    }
   }
   return invokeToolWithRetry(step.tool_name, args, context, 1);
 }

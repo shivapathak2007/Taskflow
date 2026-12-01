@@ -68,21 +68,34 @@ async function searchHackerNews(query, maxResults) {
 }
 
 async function searchNominatimPlaces(query, maxResults) {
-  const placePattern = /\b(venue|venues|cafe|cafes|park|parks|hall|coworking|hotel|restaurant|space|meetup|garden|indoor|outdoor)\b/i;
+  const placePattern = /\b(venue|venues|cafe|cafes|park|parks|hall|halls|banquet|banquets|rooftop|lounge|club|party|birthday|wedding|celebration|coworking|hotel|hotels|restaurant|restaurants|resort|space|meetup|garden|indoor|outdoor)\b/i;
   if (!placePattern.test(query)) return [];
 
   try {
     // Strip generic filler words and keep city/location terms for Nominatim
     const cleaned = query
-      .replace(/\b(outdoor|indoor|open|air|meetup|event|venues|venue|best|cheap|under|budget|for|people|person|in|tech|builder|builders|ai)\b/gi, ' ')
+      .replace(/\b(outdoor|indoor|open|air|meetup|event|party|birthday|celebration|anniversary|wedding|venues|venue|best|good|nice|cheap|affordable|under|budget|for|people|person|guests|in|near|at|tech|builder|builders|ai|organize|plan)\b/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
     const words = cleaned.split(' ').filter(Boolean);
     const cityGuess = words.find((w) => /^[A-Z]/.test(w)) || words[words.length - 1] || '';
-    const candidates = [...new Set([cleaned, cityGuess ? `park ${cityGuess}` : '', cityGuess ? `cafe ${cityGuess}` : ''].filter(Boolean))];
+    const candidates = [
+      ...new Set(
+        [
+          cleaned,
+          cityGuess ? `banquet hall ${cityGuess}` : '',
+          cityGuess ? `rooftop restaurant ${cityGuess}` : '',
+          cityGuess ? `cafe ${cityGuess}` : '',
+          cityGuess ? `park ${cityGuess}` : ''
+        ].filter(Boolean)
+      )
+    ];
+
+    const collected = [];
+    const seen = new Set();
     for (const q of candidates) {
-      if (!q) continue;
+      if (!q || collected.length >= maxResults) continue;
       const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=${maxResults}`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'TaskFlowAgent/1.0' },
@@ -91,14 +104,20 @@ async function searchNominatimPlaces(query, maxResults) {
       if (!res.ok) continue;
       const places = await res.json();
       if (Array.isArray(places) && places.length > 0) {
-        return places.slice(0, maxResults).map((p) => ({
-          title: String(p.display_name || '').split(',')[0] || 'Venue',
-          url: `https://www.openstreetmap.org/${p.osm_type || 'node'}/${p.osm_id || ''}`,
-          snippet: `${p.type || p.class || 'place'} — ${String(p.display_name || '').slice(0, 260)}`
-        }));
+        for (const p of places) {
+          const osmUrl = `https://www.openstreetmap.org/${p.osm_type || 'node'}/${p.osm_id || ''}`;
+          if (seen.has(osmUrl)) continue;
+          seen.add(osmUrl);
+          collected.push({
+            title: String(p.display_name || '').split(',')[0] || 'Venue',
+            url: osmUrl,
+            snippet: `${p.type || p.class || 'venue'} — ${String(p.display_name || '').slice(0, 260)}`
+          });
+          if (collected.length >= maxResults) break;
+        }
       }
     }
-    return [];
+    return collected;
   } catch {
     return [];
   }
