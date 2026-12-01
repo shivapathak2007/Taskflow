@@ -1,0 +1,168 @@
+import { z } from 'zod';
+import { env } from '../config/env.js';
+
+export const searchInputSchema = z.object({
+  query: z.string().trim().min(2).max(250),
+  max_results: z.number().int().min(1).max(8).default(5)
+});
+
+export const searchOutputSchema = z.object({
+  provider: z.string(),
+  query: z.string(),
+  results: z.array(
+    z.object({
+      title: z.string(),
+      url: z.string(),
+      snippet: z.string()
+    })
+  )
+});
+
+async function searchWithTavily(query, maxResults) {
+  const res = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(10000),
+    body: JSON.stringify({
+      api_key: env.tavilyApiKey,
+      query,
+      max_results: maxResults,
+      search_depth: 'basic'
+    })
+  });
+  if (!res.ok) {
+    throw new Error(`Tavily search failed (${res.status})`);
+  }
+  const json = await res.json();
+  return {
+    provider: 'tavily',
+    query,
+    results: (json.results || []).slice(0, maxResults).map((r) => ({
+      title: String(r.title || 'Untitled'),
+      url: String(r.url || ''),
+      snippet: String(r.content || '').slice(0, 350)
+    }))
+  };
+}
+
+async function searchHackerNews(query, maxResults) {
+  try {
+    const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(query)}&hitsPerPage=${maxResults}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.hits || [])
+      .filter((h) => h.title && (h.url || h.objectID))
+      .map((h) => ({
+        title: String(h.title),
+        url: String(h.url || `https://news.ycombinator.com/item?id=${h.objectID}`),
+        snippet: `${h.points ?? 0} pts • ${h.num_comments ?? 0} comments • ${String(
+          h.story_text || 'Discussion / article result from Hacker News index'
+        )
+          .replace(/<[^>]+>/g, ' ')
+          .slice(0, 220)}`
+      }));
+  } catch {
+    return [];
+  }
+}
+
+async function searchNominatimPlaces(query, maxResults) {
+  const placePattern = /\b(venue|venues|cafe|cafes|park|parks|hall|coworking|hotel|restaurant|space|meetup|garden|indoor|outdoor)\b/i;
+  if (!placePattern.test(query)) return [];
+
+  try {
+    // Strip generic filler words and keep city/location terms for Nominatim
+    const cleaned = query
+      .replace(/\b(outdoor|indoor|open|air|meetup|event|venues|venue|best|cheap|under|budget|for|people|person|in|tech|builder|builders|ai)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const words = cleaned.split(' ').filter(Boolean);
+    const cityGuess = words.find((w) => /^[A-Z]/.test(w)) || words[words.length - 1] || '';
+    const candidates = [...new Set([cleaned, cityGuess ? `park ${cityGuess}` : '', cityGuess ? `cafe ${cityGuess}` : ''].filter(Boolean))];
+    for (const q of candidates) {
+      if (!q) continue;
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=${maxResults}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'TaskFlowAgent/1.0' },
+        signal: AbortSignal.timeout(7000)
+      });
+      if (!res.ok) continue;
+      const places = await res.json();
+      if (Array.isArray(places) && places.length > 0) {
+        return places.slice(0, maxResults).map((p) => ({
+          title: String(p.display_name || '').split(',')[0] || 'Venue',
+          url: `https://www.openstreetmap.org/${p.osm_type || 'node'}/${p.osm_id || ''}`,
+          snippet: `${p.type || p.class || 'place'} — ${String(p.display_name || '').slice(0, 260)}`
+        }));
+      }
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+async function searchWikipedia(query, maxResults) {
+  try {
+    const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      query
+    )}&srlimit=${maxResults}&format=json`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'TaskFlowAgent/1.0' },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data?.query?.search || []).map((item) => ({
+      title: String(item.title),
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(item.title.replace(/\s+/g, '_'))}`,
+      snippet: String(item.snippet || '').replace(/<[^>]+>/g, '').slice(0, 300)
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function searchPublicSources(query, maxResults) {
+  const [places, hn, wiki] = await Promise.all([
+    searchNominatimPlaces(query, maxResults),
+    searchHackerNews(query, maxResults),
+    searchWikipedia(query, maxResults)
+  ]);
+
+  const seenUrls = new Set();
+  const merged = [];
+  for (const item of [...places, ...hn, ...wiki]) {
+    if (!item.url || seenUrls.has(item.url)) continue;
+    seenUrls.add(item.url);
+    merged.push(item);
+    if (merged.length >= maxResults) break;
+  }
+
+  return {
+    provider: places.length ? 'openstreetmap+web' : 'web_index',
+    query,
+    results: merged
+  };
+}
+
+export async function runWebSearchTool(rawInput) {
+  const input = searchInputSchema.parse(rawInput);
+  const raw = env.tavilyApiKey
+    ? await searchWithTavily(input.query, input.max_results)
+    : await searchPublicSources(input.query, input.max_results);
+
+  const output = searchOutputSchema.parse(raw);
+
+  if (output.results.length === 0) {
+    return {
+      ok: false,
+      replanReason: `Web search returned 0 results for "${input.query}". Broaden or rephrase the search query.`,
+      data: output
+    };
+  }
+
+  return { ok: true, replanReason: null, data: output };
+}

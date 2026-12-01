@@ -1,0 +1,139 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f4f5fb;
+  --paper: #ffffff;
+  --ink: #17202d;
+  --muted: #7c8797;
+  --line: #e8ebf0;
+  --blue: #4e55e8;
+  --blue-soft: #eff0ff;
+  --green: #16876a;
+  --green-bg: #e6f7ef;
+  --amber: #b46a11;
+  --amber-bg: #fff1dc;
+  --shadow: 0 12px 34px rgba(48, 59, 118, 0.06);
+}
+
+.dark {
+  --bg: #0b1120;
+  --paper: #111827;
+  --ink: #f1f5f9;
+  --muted: #94a3b8;
+  --line: #1f2937;
+  --blue: #7c85ff;
+  --blue-soft: rgba(99, 102, 241, 0.16);
+  --green: #34d399;
+  --green-bg: rgba(16, 185, 129, 0.15);
+  --amber: #fbbf24;
+  --amber-bg: rgba(245, 158, 11, 0.15);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.relay-canvas {
+  background:
+    radial-gradient(ellipse at 79% 0%, #eeedff 0%, transparent 38%),
+    linear-gradient(180deg, #fafaff 0%, #f4f5fb 46%, #f6f7fa 100%);
+}
+
+.dark .relay-canvas {
+  background:
+    radial-gradient(ellipse at 79% 0%, rgba(99, 102, 241, 0.16) 0%, transparent 42%),
+    linear-gradient(180deg, #0b1120 0%, #0f172a 50%, #0b1120 100%);
+}
+
+.relay-sidebar {
+  background: linear-gradient(180deg, #ffffff 0%, #fbfaff 100%);
+}
+
+.dark .relay-sidebar {
+  background: linear-gradient(180deg, #0f172a 0%, #0b1120 100%);
+}
+
+.relay-brandmark {
+  background: linear-gradient(140deg, #5966f4, #7655df 65%, #aa62d2);
+  box-shadow: 0 5px 14px rgba(101, 84, 224, 0.28);
+}
+
+.relay-gradient-text {
+  background: linear-gradient(105deg, #18243a 0%, #3d4fc5 57%, #8060c8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark .relay-gradient-text {
+  background: linear-gradient(105deg, #f8fafc 0%, #a5b4fc 57%, #d8b4fe 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.relay-primary-btn {
+  background: linear-gradient(110deg, #4b5bec, #7654df);
+  box-shadow: 0 7px 17px rgba(98, 84, 230, 0.22);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.relay-primary-btn:hover:not(:disabled) {
+  background: linear-gradient(110deg, #4252df, #6d49d0);
+  box-shadow: 0 9px 21px rgba(98, 84, 230, 0.32);
+  transform: translateY(-1px);
+}
+
+.relay-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.relay-stat-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.relay-stat-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  opacity: 0.9;
+}
+
+.relay-stat-1::after {
+  background: linear-gradient(90deg, #5865ed, #9d61df);
+}
+.relay-stat-2::after {
+  background: linear-gradient(90deg, #35b894, #a9d95b);
+}
+.relay-stat-3::after {
+  background: linear-gradient(90deg, #f3ad52, #ec777a);
+}
+.relay-stat-4::after {
+  background: linear-gradient(90deg, #e97e9a, #9668dc);
+}
+
+@keyframes relayPulse {
+  50% {
+    box-shadow: 0 0 0 6px rgba(44, 175, 123, 0.08);
+    opacity: 0.68;
+  }
+}
+
+.relay-dot {
+  animation: relayPulse 1.8s infinite;
+}
