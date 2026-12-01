@@ -3,6 +3,7 @@ import cors from 'cors';
 import { assertRequiredConfig, env } from './config/env.js';
 import authRoutes from './routes/auth.js';
 import taskRoutes from './routes/tasks.js';
+import tutorRoutes from './routes/tutor.js';
 
 const app = express();
 
@@ -42,6 +43,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);
+app.use('/api/tutor', tutorRoutes);
 
 app.use((err, _req, res, _next) => {
   const status = err.statusCode || 500;

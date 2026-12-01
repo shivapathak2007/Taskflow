@@ -4,7 +4,7 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 
 export const api = axios.create({
   baseURL: `${API_BASE}/api`,
-  timeout: 60000
+  timeout: 120000
 });
 
 api.interceptors.request.use((config) => {

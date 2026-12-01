@@ -14,7 +14,7 @@ const VALID_TOOLS = [...Object.keys(TOOL_REGISTRY), 'llm_synthesize'];
 
 const createPlanSchema = z.object({
   goal_text: z.string().trim().min(5).max(1000),
-  mode: z.enum(['auto', 'event', 'research', 'schedule']).default('auto')
+  mode: z.enum(['auto', 'event', 'research', 'schedule', 'tutor']).default('auto')
 });
 
 const editPlanSchema = z.object({
@@ -140,7 +140,7 @@ router.post('/plan', validateBody(createPlanSchema), async (req, res, next) => {
 
     const effectiveMode = mode === 'auto' ? plan.inferred_mode : mode;
 
-    const { data: run, error: runErr } = await supabase
+    let { data: run, error: runErr } = await supabase
       .from('task_runs')
       .insert({
         user_id: req.user.id,
@@ -150,6 +150,21 @@ router.post('/plan', validateBody(createPlanSchema), async (req, res, next) => {
       })
       .select()
       .single();
+
+    if (runErr?.code === '23514' && effectiveMode === 'tutor') {
+      const retry = await supabase
+        .from('task_runs')
+        .insert({
+          user_id: req.user.id,
+          mode: 'research',
+          goal_text,
+          status: 'planned'
+        })
+        .select()
+        .single();
+      run = retry.data;
+      runErr = retry.error;
+    }
 
     if (runErr) throw runErr;
 

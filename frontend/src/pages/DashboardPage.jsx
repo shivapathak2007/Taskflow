@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   FileText,
+  GraduationCap,
   History,
   Layers,
   LogOut,
@@ -29,6 +30,7 @@ import TraceTimeline from '../components/TraceTimeline';
 import ApprovalBanner from '../components/ApprovalBanner';
 import SummaryPanel from '../components/SummaryPanel';
 import SavedItemsPanel from '../components/SavedItemsPanel';
+import TutorPanel from '../components/TutorPanel';
 import Footer from '../components/Footer';
 import ThemeToggle from '../components/ThemeToggle';
 
@@ -36,7 +38,8 @@ const MODES = [
   { id: 'auto', label: 'All-in-One', icon: Sparkles, desc: 'Auto-detect & combine tools' },
   { id: 'event', label: 'Event Planner', icon: PartyPopper, desc: 'Weather, venues, budget & invites' },
   { id: 'research', label: 'Research & Report', icon: FileText, desc: 'Search, read URLs & synthesize' },
-  { id: 'schedule', label: 'Schedule Organizer', icon: Calendar, desc: 'Conflict check & time-blocking' }
+  { id: 'schedule', label: 'Schedule Organizer', icon: Calendar, desc: 'Conflict check & time-blocking' },
+  { id: 'tutor', label: 'AI Tutor', icon: GraduationCap, desc: 'Web-verified answers & quiz' }
 ];
 
 const DEMO_GOALS = [
@@ -94,6 +97,7 @@ export default function DashboardPage() {
   const [goalText, setGoalText] = useState('');
   const [activeTab, setActiveTab] = useState('plan');
   const [currentRun, setCurrentRun] = useState(null);
+  const [tutorResult, setTutorResult] = useState(null);
   const [steps, setSteps] = useState([]);
   const [traces, setTraces] = useState([]);
   const [history, setHistory] = useState([]);
@@ -143,6 +147,13 @@ export default function DashboardPage() {
       setCurrentRun(res.data.run);
       setSteps(res.data.steps || []);
       setTraces(res.data.traces || []);
+      if (res.data.run?.summary_json?.tutor_response) {
+        setTutorResult({
+          run_id: res.data.run.id,
+          answer: res.data.run.summary_json.tutor_response
+        });
+        setActiveTab('tutor');
+      }
       setMobileMenuOpen(false);
     } catch (err) {
       setError(extractApiError(err, 'Failed to load task run'));
@@ -290,6 +301,39 @@ export default function DashboardPage() {
     }
   };
 
+  const handleAskTutor = async (question, level) => {
+    setError('');
+    setSuccess('');
+    setBusy(true);
+    try {
+      const res = await api.post('/tutor/ask', { question, level });
+      setTutorResult(res.data);
+      setTraces(res.data.traces || []);
+      await loadRun(res.data.run_id);
+      setActiveTab('tutor');
+      setSuccess('Verified answer generated from live web sources.');
+      await loadSidebarData();
+    } catch (err) {
+      setError(extractApiError(err, 'AI Tutor failed to answer'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveTutorNotes = async (payload) => {
+    setError('');
+    setBusy(true);
+    try {
+      await api.post('/tutor/save-notes', payload);
+      await loadSidebarData();
+      setSuccess('Study notes saved to Saved Workspace.');
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to save study notes'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const resetToWorkspaceHome = () => {
     setMobileMenuOpen(false);
     setActiveTab('plan');
@@ -331,6 +375,7 @@ export default function DashboardPage() {
 
   const tabLabels = {
     plan: 'Command center',
+    tutor: 'AI Tutor',
     trace: 'Activity log',
     summary: 'Final summary',
     saved: 'Saved workspace'
@@ -378,6 +423,7 @@ export default function DashboardPage() {
                 type="button"
                 onClick={() => {
                   setMode(m.id);
+                  if (m.id === 'tutor') setActiveTab('tutor');
                   setMobileMenuOpen(false);
                 }}
                 className={`h-[38px] px-2.5 rounded-lg text-left flex items-center gap-2.5 text-xs transition ${
@@ -401,6 +447,7 @@ export default function DashboardPage() {
         <nav className="grid gap-1" aria-label="Workspace views">
           {[
             { id: 'plan', label: 'Command center', icon: Layers, count: steps.length || null },
+            { id: 'tutor', label: 'AI Tutor', icon: GraduationCap, count: null },
             { id: 'trace', label: 'Activity log', icon: Activity, count: traces.length || null },
             { id: 'summary', label: 'Final summary', icon: CheckCircle2, count: null },
             { id: 'saved', label: 'Saved outputs', icon: BookmarkCheck, count: savedItems.length || null }
@@ -752,6 +799,7 @@ export default function DashboardPage() {
                   <div className="px-4 sm:px-5 py-2.5 border-b border-[#f0f2f5] dark:border-slate-800 flex flex-wrap items-center gap-1.5">
                     {[
                       { id: 'plan', label: `Plan & Steps (${steps.length})` },
+                      { id: 'tutor', label: 'AI Tutor' },
                       { id: 'trace', label: `Agent Trace (${traces.length})` },
                       { id: 'summary', label: 'Final Summary' },
                       { id: 'saved', label: `Saved Workspace (${savedItems.length})` }
@@ -790,6 +838,16 @@ export default function DashboardPage() {
                           </p>
                         </div>
                       )
+                    )}
+
+                    {activeTab === 'tutor' && (
+                      <TutorPanel
+                        onAskTutor={handleAskTutor}
+                        onSaveNotes={handleSaveTutorNotes}
+                        onInspectTrace={() => setActiveTab('trace')}
+                        tutorResult={tutorResult}
+                        busy={busy}
+                      />
                     )}
 
                     {activeTab === 'trace' && <TraceTimeline traces={traces} />}

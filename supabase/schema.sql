@@ -12,9 +12,15 @@ create table if not exists public.users (
   created_at timestamptz not null default now()
 );
 
--- Safe migration if users table already exists without previous_password_hashes
+-- Safe migration if users / task_runs tables already exist
 alter table public.users
   add column if not exists previous_password_hashes jsonb not null default '[]'::jsonb;
+
+alter table public.task_runs
+  drop constraint if exists task_runs_mode_check;
+
+alter table public.task_runs
+  add constraint task_runs_mode_check check (mode in ('auto', 'event', 'research', 'schedule', 'tutor'));
 
 create table if not exists public.password_resets (
   id uuid primary key default gen_random_uuid(),
@@ -28,7 +34,7 @@ create table if not exists public.password_resets (
 create table if not exists public.task_runs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.users(id) on delete cascade,
-  mode text not null default 'auto' check (mode in ('auto', 'event', 'research', 'schedule')),
+  mode text not null default 'auto' check (mode in ('auto', 'event', 'research', 'schedule', 'tutor')),
   goal_text text not null,
   status text not null default 'planned' check (status in ('planned', 'running', 'awaiting_approval', 'completed', 'failed')),
   replan_count int not null default 0,

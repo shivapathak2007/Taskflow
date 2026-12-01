@@ -124,9 +124,9 @@ async function searchNominatimPlaces(query, maxResults) {
 }
 
 async function searchWikipedia(query, maxResults) {
-  try {
+  const fetchWiki = async (q) => {
     const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
-      query
+      q
     )}&srlimit=${maxResults}&format=json`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'TaskFlowAgent/1.0' },
@@ -139,21 +139,61 @@ async function searchWikipedia(query, maxResults) {
       url: `https://en.wikipedia.org/wiki/${encodeURIComponent(item.title.replace(/\s+/g, '_'))}`,
       snippet: String(item.snippet || '').replace(/<[^>]+>/g, '').slice(0, 300)
     }));
+  };
+
+  try {
+    let hits = await fetchWiki(query);
+    if (hits.length === 0) {
+      const stripped = query
+        .replace(/[?!.,]/g, ' ')
+        .replace(/\b(what|is|are|how|does|do|why|when|where|explain|tell|me|about|in|simple|words|with|example|examples|the|a|an)\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (stripped && stripped.toLowerCase() !== query.toLowerCase()) {
+        hits = await fetchWiki(stripped);
+      }
+    }
+    return hits;
+  } catch {
+    return [];
+  }
+}
+
+async function searchMDN(query, maxResults) {
+  const webDevPattern = /\b(javascript|js|typescript|html|css|dom|fetch|async|await|promise|react|http|cors|api|browser|array|object|closure|event|web)\b/i;
+  if (!webDevPattern.test(query)) return [];
+
+  try {
+    const cleaned = query
+      .replace(/[?!.,]/g, ' ')
+      .replace(/\b(what|is|are|how|does|do|why|explain|tell|me|about|in|simple|words|with|example|examples)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const url = `https://developer.mozilla.org/api/v1/search?q=${encodeURIComponent(cleaned || query)}&locale=en-US`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data?.documents || []).slice(0, maxResults).map((doc) => ({
+      title: `MDN: ${String(doc.title || 'Web Docs')}`,
+      url: `https://developer.mozilla.org${doc.mdn_url}`,
+      snippet: String(doc.summary || '').slice(0, 300)
+    }));
   } catch {
     return [];
   }
 }
 
 async function searchPublicSources(query, maxResults) {
-  const [places, hn, wiki] = await Promise.all([
+  const [places, mdn, wiki, hn] = await Promise.all([
     searchNominatimPlaces(query, maxResults),
-    searchHackerNews(query, maxResults),
-    searchWikipedia(query, maxResults)
+    searchMDN(query, maxResults),
+    searchWikipedia(query, maxResults),
+    searchHackerNews(query, maxResults)
   ]);
 
   const seenUrls = new Set();
   const merged = [];
-  for (const item of [...places, ...hn, ...wiki]) {
+  for (const item of [...places, ...mdn, ...wiki, ...hn]) {
     if (!item.url || seenUrls.has(item.url)) continue;
     seenUrls.add(item.url);
     merged.push(item);
@@ -161,7 +201,7 @@ async function searchPublicSources(query, maxResults) {
   }
 
   return {
-    provider: places.length ? 'openstreetmap+web' : 'web_index',
+    provider: places.length ? 'openstreetmap+web' : mdn.length ? 'mdn+wiki+web' : 'wiki+web_index',
     query,
     results: merged
   };
