@@ -6,13 +6,21 @@ import taskRoutes from './routes/tasks.js';
 
 const app = express();
 
-const allowedOrigins = env.frontendUrl.split(',').map((s) => s.trim()).filter(Boolean);
+const allowedOrigins = env.frontendUrl
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
 app.use(
   cors({
     origin(origin, callback) {
       if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
+      const cleanOrigin = origin.replace(/\/+$/, '');
+      if (
+        allowedOrigins.includes(cleanOrigin) ||
+        /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(cleanOrigin) ||
+        /^https:\/\/taskflow-frontend[\w-]*\.vercel\.app$/.test(cleanOrigin)
+      ) {
         return callback(null, true);
       }
       return callback(new Error(`Origin ${origin} not allowed by CORS`));
