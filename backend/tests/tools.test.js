@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { runCalculatorTool } from '../src/tools/calculator.js';
 import { findScheduleConflicts } from '../src/tools/schedule.js';
 import { runFetchWebpageTool, isSafePublicUrl } from '../src/tools/webpage.js';
+import { runWeatherTool } from '../src/tools/weather.js';
 import { invokeToolWithRetry, TOOL_REGISTRY } from '../src/tools/index.js';
 import { matchesPreviousPasswordHash } from '../src/routes/auth.js';
 import { validateUuidParam } from '../src/middleware/validate.js';
@@ -166,4 +167,46 @@ test('createRateLimiter enforces maxRequests and returns 429 with Retry-After', 
   assert.equal(statusCode, 429);
   assert.ok(Number(retryAfter) >= 1);
   assert.equal(body.error, 'Limit hit');
+});
+
+test('runWeatherTool falls back to wttr.in when Open-Meteo returns 429', async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls += 1;
+    if (String(url).includes('open-meteo.com')) {
+      return { ok: false, status: 429, json: async () => ({}) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        nearest_area: [{ areaName: [{ value: 'Mumbai' }], country: [{ value: 'India' }] }],
+        weather: [
+          {
+            date: '2026-12-06',
+            maxtempC: '31',
+            mintempC: '23',
+            hourly: [{ chanceofrain: '10', weatherDesc: [{ value: 'Sunny' }] }]
+          }
+        ]
+      })
+    };
+  };
+
+  try {
+    const res = await runWeatherTool({ city: 'Mumbai-Fallback-Test', date: '2026-12-06' });
+    assert.equal(res.ok, true);
+    assert.equal(res.data.resolved_location, 'Mumbai, India');
+    assert.equal(res.data.temp_max_c, 31);
+    assert.equal(res.data.recommended_setting, 'outdoor');
+    assert.equal(calls, 2);
+
+    // Subsequent identical lookup hits 30m cache without calling fetch again
+    const cached = await runWeatherTool({ city: 'Mumbai-Fallback-Test', date: '2026-12-06' });
+    assert.equal(cached.data.temp_max_c, 31);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
