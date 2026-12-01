@@ -1,98 +1,43 @@
 # TaskFlow AI — Autonomous Task Agent (Hackathon Theme 1)
 
-**TaskFlow AI** is an all-in-one Autonomous Task Agent web application combining **Event Planning**, **Research & Report Building**, and **Schedule Organizing** inside a single workspace powered by **Google Gemini API** and **Supabase PostgreSQL**.
+**TaskFlow AI** is an all-in-one **Autonomous Task Agent** web application built for **AI Agents Hackathon — Theme 1: Autonomous Task Agents**. It brings **Event Planning**, **Research & Report Building**, and **Schedule Organizing** into one unified command center powered by the **Google Gemini API** and **Supabase PostgreSQL**.
+
+> **Full Documentation Folder:** Browse [`readme/`](./readme/README.md) for the complete project breakdown:
+> - **[Overview & Features](./readme/README.md)**
+> - **[Architecture & Agent Loop](./readme/ARCHITECTURE.md)**
+> - **[API Endpoints & Supabase Schema](./readme/API_AND_SCHEMA.md)**
+> - **[Setup, Testing & Deployment Guide](./readme/SETUP_AND_DEPLOY.md)**
 
 ---
 
-## Problem Statement
-People and teams lose hours switching between search tabs, spreadsheets, calendars, and email tools to finish multi-step tasks such as organizing events, researching topics into structured reports, and scheduling conflict-free work blocks.
-
-## Solution Overview
-TaskFlow AI provides a unified autonomous task engine (`Plan → Edit → Execute → Replan → Approve → Summarize`) with:
-- **3-in-1 Modes:** `Event Planner`, `Research & Report`, `Schedule Organizer`, and `All-in-One`.
-- **Editable Plans:** Users review, edit, reorder, add, or remove steps before execution starts.
-- **6 Real Zod-Validated Tools:**
-  1. `check_weather` (Open-Meteo live forecast & rain risk detection)
-  2. `web_search` (Tavily API or DuckDuckGo live web search)
-  3. `fetch_webpage` (Public webpage content extraction with SSRF protection)
-  4. `calculator_budget` (Deterministic cost, per-person, and budget limit checks)
-  5. `supabase_schedule` (Reads saved schedule blocks in Supabase & detects time conflicts)
-  6. `commit_or_send_action` *(Risky / Approval-Gated)* (Saves reports/events/schedules to Supabase or sends email invites via SMTP/outbox)
-- **Visible Agent Trace:** Chronological UI timeline showing planned steps, tool inputs, observations, errors/retries, automatic replans, and approval decisions.
-- **Automatic Replanning:** Adapts remaining steps (up to 3 replans) when a tool fails or detects rain risk, budget overrun, or schedule conflicts.
-- **Human-in-the-Loop Approval Gate:** Pauses execution and presents editable JSON payloads before irreversible writes or emails run.
-- **Task History & Rerun:** Saves every run and trace in Supabase so users can inspect past runs or rerun goals with one click.
+## Key Highlights
+- **3-in-1 Autonomous Modes:** Event Planner, Research & Report Builder, Schedule Organizer, and All-in-One auto mode.
+- **Plan → Edit → Execute → Replan → Approve → Summarize:**
+  - Plain-language goal → Gemini structured JSON plan → user-editable steps.
+  - Sequential execution tracking (`pending`, `running`, `done`, `failed`, `skipped`).
+  - Automatic replanning (`max 3 replans`) on rain risk, budget overrun, schedule conflict, or empty search results.
+  - **Human-in-the-Loop Approval Gate** before irreversible saves or email invites (`commit_or_send_action`).
+  - **Visible Step-by-Step Trace** + **Final Summary** (*Done by Agent* vs. *Needs Your Attention*) + **Task History & One-Click Rerun**.
+- **6 Zod-Validated Tools:** `check_weather`, `web_search`, `fetch_webpage`, `calculator_budget`, `supabase_schedule`, `commit_or_send_action`.
+- **Responsive Light & Dark UI:** Built with React 19, Vite, Tailwind CSS, mobile drawer navigation, custom 404 page, and Markdown table rendering.
 
 ---
 
-## Agent Architecture
+## Quick Start
 
-```text
-Plain-Language Goal + Mode
-          │
-          ▼
-  [ Gemini Planner ] ──► Editable Plan UI (User edits/reorders steps)
-                                  │
-                                  ▼
-                         [ Step Executor Loop ]
-                           │              │
-         ┌─────────────────┘              └─────────────────┐
-         ▼                                                  ▼
-[ Non-Risky Tool ]                                [ Risky Action Gate ]
-(weather, search, fetch,                          (commit_or_send_action)
- budget, schedule check)                                    │
-         │                                                  ▼
-         ▼                                        Pause: awaiting_approval
-  Constraint / Failure?                           User Approve / Reject
-    │             │                                         │
-   Yes            No ───────────────────────────────────────┘
-    ▼
-[ Gemini Replanner ] (max 3 replans)
-    │
-    ▼
-[ Gemini Summarizer ] ──► "Done by Agent" vs "Needs Your Attention" + Saved Outputs
-```
+1. **Run SQL in Supabase:** Execute [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor.
+2. **Start Backend (`backend/`):**
+   ```bash
+   cd backend
+   cp .env.example .env
+   # Fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY, JWT_SECRET
+   npm install && npm test && npm run dev
+   ```
+3. **Start Frontend (`frontend/`):**
+   ```bash
+   cd frontend
+   cp .env.example .env
+   npm install && npm run dev
+   ```
 
----
-
-## Tech Stack
-- **Frontend:** React 19, Vite, React Router, Tailwind CSS, Axios, Lucide Icons
-- **Backend:** Node.js, Express, JWT (`jsonwebtoken`), `bcryptjs`, `Zod`, `Cheerio`, `Nodemailer`
-- **Database:** Supabase PostgreSQL (`@supabase/supabase-js`)
-- **AI:** Google Gemini API (`@google/genai`, stored strictly in `backend/.env`)
-
----
-
-## Local Setup Instructions
-
-### 1. Create Supabase Tables
-1. Create a project in [Supabase](https://supabase.com/).
-2. Open **SQL Editor** and run the full script in `supabase/schema.sql`.
-3. Copy your **Project URL** and **Service Role Key** from **Project Settings → API**.
-
-### 2. Configure & Run Backend
-```bash
-cd backend
-cp .env.example .env
-# Fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY, and JWT_SECRET
-npm install
-npm test
-npm run dev
-```
-Backend runs at `http://localhost:5001` (health check: `GET /api/health`).
-
-### 3. Configure & Run Frontend
-```bash
-cd frontend
-cp .env.example .env
-npm install
-npm run dev
-```
-Frontend runs at `http://localhost:5173`.
-
----
-
-## Deployment Checklist
-- **Database:** Supabase PostgreSQL (`supabase/schema.sql`)
-- **Backend (Render / Railway / Fly.io):** Deploy `backend/`, set all `.env` variables, set `FRONTEND_URL` to your deployed frontend URL.
-- **Frontend (Vercel / Netlify):** Deploy `frontend/`, set `VITE_API_URL` to your deployed backend URL.
+See [`readme/SETUP_AND_DEPLOY.md`](./readme/SETUP_AND_DEPLOY.md) for production deployment instructions on Render/Railway and Vercel/Netlify.
