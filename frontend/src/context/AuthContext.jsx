@@ -6,9 +6,25 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     const raw = localStorage.getItem('taskflow_user');
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      localStorage.removeItem('taskflow_user');
+      return null;
+    }
   });
   const [loading, setLoading] = useState(Boolean(localStorage.getItem('taskflow_token')));
+  const [connectionWarning, setConnectionWarning] = useState('');
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setUser(null);
+      setConnectionWarning('');
+    };
+    window.addEventListener('taskflow:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('taskflow:unauthorized', onUnauthorized);
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('taskflow_token');
@@ -20,10 +36,22 @@ export function AuthProvider({ children }) {
       .get('/auth/me')
       .then((res) => {
         setUser(res.data.user);
+        setConnectionWarning('');
         localStorage.setItem('taskflow_user', JSON.stringify(res.data.user));
       })
-      .catch(() => {
-        setUser(null);
+      .catch((err) => {
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          localStorage.removeItem('taskflow_token');
+          localStorage.removeItem('taskflow_user');
+          setUser(null);
+        } else {
+          // Keep cached user if backend/DB is temporarily unavailable (503 / network error)
+          setConnectionWarning(
+            err?.response?.data?.error ||
+              'Backend or database is temporarily unreachable. Showing cached session until connection recovers.'
+          );
+        }
       })
       .finally(() => setLoading(false));
   }, []);
@@ -51,7 +79,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, connectionWarning, clearConnectionWarning: () => setConnectionWarning(''), login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

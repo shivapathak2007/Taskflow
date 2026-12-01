@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { getSupabaseClient } from '../config/supabase.js';
 import { requireAuth } from '../middleware/auth.js';
+import { authLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
 
 const router = express.Router();
@@ -75,7 +76,7 @@ async function sendResetCodeEmail(email, code) {
   });
 }
 
-router.post('/register', validateBody(registerSchema), async (req, res, next) => {
+router.post('/register', authLimiter, validateBody(registerSchema), async (req, res, next) => {
   try {
     const { name, email, password } = req.validatedBody;
     const supabase = getSupabaseClient();
@@ -107,7 +108,7 @@ router.post('/register', validateBody(registerSchema), async (req, res, next) =>
   }
 });
 
-router.post('/login', validateBody(loginSchema), async (req, res, next) => {
+router.post('/login', authLimiter, validateBody(loginSchema), async (req, res, next) => {
   try {
     const { email, password } = req.validatedBody;
     const supabase = getSupabaseClient();
@@ -141,7 +142,7 @@ router.post('/login', validateBody(loginSchema), async (req, res, next) => {
   }
 });
 
-router.post('/forgot-password', validateBody(forgotPasswordSchema), async (req, res, next) => {
+router.post('/forgot-password', authLimiter, validateBody(forgotPasswordSchema), async (req, res, next) => {
   try {
     if (!env.smtpHost || !env.smtpUser || !env.smtpPass) {
       return res.status(503).json({
@@ -185,7 +186,7 @@ router.post('/forgot-password', validateBody(forgotPasswordSchema), async (req, 
   }
 });
 
-router.post('/reset-password', validateBody(resetPasswordSchema), async (req, res, next) => {
+router.post('/reset-password', authLimiter, validateBody(resetPasswordSchema), async (req, res, next) => {
   try {
     const { email, code, newPassword } = req.validatedBody;
     const supabase = getSupabaseClient();

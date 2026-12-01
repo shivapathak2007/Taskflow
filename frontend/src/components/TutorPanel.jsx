@@ -28,6 +28,7 @@ export default function TutorPanel({
   onAskTutor,
   onSaveNotes,
   onInspectTrace,
+  onValidationError,
   tutorResult,
   busy
 }) {
@@ -37,9 +38,17 @@ export default function TutorPanel({
 
   const submitQuestion = async (e) => {
     e.preventDefault();
-    if (question.trim().length < 3) return;
+    const trimmed = question.trim();
+    if (trimmed.length < 3) {
+      if (onValidationError) onValidationError('Please enter a question of at least 3 characters.');
+      return;
+    }
+    if (trimmed.length > 800) {
+      if (onValidationError) onValidationError('Tutor question must be 800 characters or fewer.');
+      return;
+    }
     setSelectedAnswers({});
-    await onAskTutor(question.trim(), level);
+    await onAskTutor(trimmed, level);
   };
 
   const askFollowUp = async (followQ) => {
@@ -94,30 +103,36 @@ export default function TutorPanel({
             <button
               key={q}
               type="button"
+              disabled={busy}
               onClick={() => setQuestion(q)}
-              className="px-2.5 py-1 rounded-md bg-[#f0f2ff] dark:bg-indigo-500/20 hover:bg-[#e3e6ff] dark:hover:bg-indigo-500/30 text-[#4e55e8] dark:text-indigo-300 text-[11px] font-bold transition text-left"
+              className="px-2.5 py-1 rounded-md bg-[#f0f2ff] dark:bg-indigo-500/20 hover:bg-[#e3e6ff] dark:hover:bg-indigo-500/30 disabled:opacity-50 text-[#4e55e8] dark:text-indigo-300 text-[11px] font-bold transition text-left break-words [overflow-wrap:anywhere]"
             >
               {q}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <textarea
-            id="tutor-question"
-            rows={2}
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            className="flex-1 px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-[#e8ebf0] dark:border-slate-700 text-sm text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] min-w-0"
-          />
-          <button
-            type="submit"
-            disabled={busy || question.trim().length < 3}
-            className="relay-primary-btn inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg disabled:opacity-50 text-xs font-bold text-white shrink-0"
-          >
-            <SearchCheck className="w-4 h-4" />
-            {busy ? 'Researching...' : 'Ask Tutor'}
-          </button>
+        <div className="space-y-1">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <textarea
+              id="tutor-question"
+              rows={2}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              className="flex-1 px-3.5 py-2.5 rounded-lg bg-white dark:bg-slate-900 border border-[#e8ebf0] dark:border-slate-700 text-sm text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] min-w-0"
+            />
+            <button
+              type="submit"
+              disabled={busy || question.trim().length < 3}
+              className="relay-primary-btn inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg disabled:opacity-50 text-xs font-bold text-white shrink-0"
+            >
+              <SearchCheck className="w-4 h-4" />
+              {busy ? 'Researching...' : 'Ask Tutor'}
+            </button>
+          </div>
+          <div className={`text-[10px] font-mono text-right ${question.trim().length > 800 ? 'text-[#ba4d52] dark:text-rose-400 font-bold' : 'text-[#8d97a5] dark:text-slate-500'}`}>
+            {question.trim().length} / 800
+          </div>
         </div>
       </form>
 
@@ -245,7 +260,7 @@ export default function TutorPanel({
                       key={qIdx}
                       className="p-3.5 rounded-xl bg-[#fafbfe] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-800 space-y-2.5"
                     >
-                      <div className="text-xs font-bold text-[#17202d] dark:text-white">
+                      <div className="text-xs font-bold text-[#17202d] dark:text-white break-words [overflow-wrap:anywhere]">
                         {qIdx + 1}. {qItem.question}
                       </div>
                       <div className="grid sm:grid-cols-2 gap-2">
@@ -310,7 +325,7 @@ export default function TutorPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => askFollowUp(fq)}
-                  className="px-3 py-1.5 rounded-full bg-[#eff0ff] dark:bg-indigo-500/20 hover:bg-[#e1e3ff] dark:hover:bg-indigo-500/30 text-[#4e55e8] dark:text-indigo-300 text-xs font-semibold transition"
+                  className="px-3 py-1.5 rounded-full bg-[#eff0ff] dark:bg-indigo-500/20 hover:bg-[#e1e3ff] dark:hover:bg-indigo-500/30 disabled:opacity-50 text-[#4e55e8] dark:text-indigo-300 text-xs font-semibold transition text-left break-words [overflow-wrap:anywhere]"
                 >
                   {fq}
                 </button>

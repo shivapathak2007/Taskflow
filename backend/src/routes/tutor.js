@@ -1,6 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
+import { aiLimiter } from '../middleware/rateLimit.js';
 import { validateBody } from '../middleware/validate.js';
 import { answerTutorQuestion } from '../agent/tutor.js';
 import { getSupabaseClient } from '../config/supabase.js';
@@ -19,7 +20,7 @@ const saveNotesSchema = z.object({
   markdown_content: z.string().min(10)
 });
 
-router.post('/ask', validateBody(askSchema), async (req, res, next) => {
+router.post('/ask', aiLimiter, validateBody(askSchema), async (req, res, next) => {
   try {
     const result = await answerTutorQuestion({
       question: req.validatedBody.question,

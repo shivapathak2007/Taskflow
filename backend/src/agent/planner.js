@@ -9,7 +9,7 @@ export const planStepSchema = z.object({
   description: z.string().min(5).max(500),
   tool_name: z.enum(VALID_TOOLS),
   requires_approval: z.boolean().default(false),
-  suggested_args: z.record(z.any()).nullish().transform((v) => v || {})
+  suggested_args: z.record(z.string(), z.any()).nullish().transform((v) => v || {})
 });
 
 export const planResponseSchema = z.object({

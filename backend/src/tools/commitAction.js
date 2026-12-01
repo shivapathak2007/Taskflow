@@ -7,7 +7,7 @@ export const commitActionInputSchema = z.object({
   action_type: z.enum(['save_event_plan', 'save_report', 'save_schedule', 'send_email']),
   title: z.string().trim().min(2).max(200),
   markdown_content: z.string().optional(),
-  event_details: z.record(z.any()).optional(),
+  event_details: z.record(z.string(), z.any()).optional(),
   schedule_blocks: z
     .array(
       z.object({

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -27,6 +27,7 @@ export default function AuthPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const { user, login, register } = useAuth();
   const navigate = useNavigate();
 
@@ -64,24 +65,38 @@ export default function AuthPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError('');
     setSuccess('');
 
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
     if (authMode === 'forgot') {
+      if (resetStage === 'verify') {
+        if (!/^\d{6}$/.test(resetCode.trim())) {
+          setError('Reset code must be exactly 6 digits.');
+          return;
+        }
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          setError('New password must be between 6 and 128 characters.');
+          return;
+        }
+      }
+
+      submittingRef.current = true;
       setSubmitting(true);
       try {
         if (resetStage === 'request') {
-          const res = await api.post('/auth/forgot-password', { email: email.trim() });
+          const res = await api.post('/auth/forgot-password', { email: trimmedEmail });
           setSuccess(res.data.message);
           setResetStage('verify');
         } else {
-          if (newPassword.length < 6) {
-            setError('New password must be at least 6 characters.');
-            setSubmitting(false);
-            return;
-          }
           const res = await api.post('/auth/reset-password', {
-            email: email.trim(),
+            email: trimmedEmail,
             code: resetCode.trim(),
             newPassword
           });
@@ -95,33 +110,36 @@ export default function AuthPage() {
       } catch (err) {
         setError(formatErr(err, 'Password reset failed'));
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
       return;
     }
 
-    if (authMode === 'register' && name.trim().length < 2) {
-      setError('Please enter your full name (at least 2 characters).');
+    if (authMode === 'register' && (name.trim().length < 2 || name.trim().length > 80)) {
+      setError('Please enter your full name (2 to 80 characters).');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (password.length < 6 || password.length > 128) {
+      setError('Password must be between 6 and 128 characters.');
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       if (authMode === 'register') {
-        await register(name.trim(), email.trim(), password);
+        await register(name.trim(), trimmedEmail, password);
         setSuccess('Account created. Redirecting to command center...');
       } else {
-        await login(email.trim(), password);
+        await login(trimmedEmail, password);
         setSuccess('Signed in successfully. Redirecting to command center...');
       }
       navigate('/');
     } catch (err) {
       setError(formatErr(err, 'Authentication failed'));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

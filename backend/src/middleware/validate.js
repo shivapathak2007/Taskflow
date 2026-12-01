@@ -1,3 +1,5 @@
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 /**
  * Express middleware that validates req.body against a Zod schema.
  */
@@ -14,6 +16,19 @@ export function validateBody(schema) {
       });
     }
     req.validatedBody = parsed.data;
+    return next();
+  };
+}
+
+/**
+ * Express middleware that validates a UUID route parameter before querying Postgres.
+ */
+export function validateUuidParam(paramName = 'id') {
+  return (req, res, next) => {
+    const val = String(req.params?.[paramName] || '');
+    if (!UUID_REGEX.test(val)) {
+      return res.status(400).json({ error: `Invalid ${paramName} parameter` });
+    }
     return next();
   };
 }

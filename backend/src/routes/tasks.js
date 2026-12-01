@@ -2,9 +2,10 @@ import express from 'express';
 import { z } from 'zod';
 import { getSupabaseClient } from '../config/supabase.js';
 import { requireAuth } from '../middleware/auth.js';
-import { validateBody } from '../middleware/validate.js';
+import { aiLimiter } from '../middleware/rateLimit.js';
+import { validateBody, validateUuidParam } from '../middleware/validate.js';
 import { generateTaskPlan } from '../agent/planner.js';
-import { resolveApproval, runTaskLoop } from '../agent/executor.js';
+import { isRunActive, resolveApproval, runTaskLoop } from '../agent/executor.js';
 import { TOOL_REGISTRY } from '../tools/index.js';
 
 const router = express.Router();
@@ -26,7 +27,7 @@ const editPlanSchema = z.object({
         description: z.string().trim().min(2).max(600),
         tool_name: z.enum(VALID_TOOLS),
         requires_approval: z.boolean().default(false),
-        tool_args: z.record(z.any()).default({})
+        tool_args: z.record(z.string(), z.any()).default({})
       })
     )
     .min(1)
@@ -36,7 +37,7 @@ const editPlanSchema = z.object({
 const approvalSchema = z.object({
   step_id: z.string().uuid(),
   decision: z.enum(['approve', 'reject']),
-  edited_args: z.record(z.any()).optional()
+  edited_args: z.record(z.string(), z.any()).optional()
 });
 
 async function fetchFullRun(supabase, runId, userId) {
@@ -86,7 +87,7 @@ router.get('/saved-items', async (req, res, next) => {
   }
 });
 
-router.delete('/saved-items/:itemId', async (req, res, next) => {
+router.delete('/saved-items/:itemId', validateUuidParam('itemId'), async (req, res, next) => {
   try {
     const supabase = getSupabaseClient();
     const { error } = await supabase
@@ -119,7 +120,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.post('/plan', validateBody(createPlanSchema), async (req, res, next) => {
+router.post('/plan', aiLimiter, validateBody(createPlanSchema), async (req, res, next) => {
   try {
     const { goal_text, mode } = req.validatedBody;
     const supabase = getSupabaseClient();
@@ -209,7 +210,7 @@ router.post('/plan', validateBody(createPlanSchema), async (req, res, next) => {
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', validateUuidParam('id'), async (req, res, next) => {
   try {
     const supabase = getSupabaseClient();
     const full = await fetchFullRun(supabase, req.params.id, req.user.id);
@@ -222,7 +223,7 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-router.put('/:id/plan', validateBody(editPlanSchema), async (req, res, next) => {
+router.put('/:id/plan', validateUuidParam('id'), validateBody(editPlanSchema), async (req, res, next) => {
   try {
     const supabase = getSupabaseClient();
     const full = await fetchFullRun(supabase, req.params.id, req.user.id);
@@ -267,13 +268,26 @@ router.put('/:id/plan', validateBody(editPlanSchema), async (req, res, next) => 
   }
 });
 
-router.post('/:id/run', async (req, res, next) => {
+router.post('/:id/run', validateUuidParam('id'), async (req, res, next) => {
   try {
     const supabase = getSupabaseClient();
     const full = await fetchFullRun(supabase, req.params.id, req.user.id);
     if (!full) return res.status(404).json({ error: 'Task run not found' });
-    if (!['planned', 'failed'].includes(full.run.status)) {
+
+    const staleMs = Date.now() - new Date(full.run.updated_at || full.run.created_at).getTime();
+    const isStaleRunning =
+      full.run.status === 'running' && !isRunActive(req.params.id) && staleMs > 5 * 60 * 1000;
+
+    if (!['planned', 'failed'].includes(full.run.status) && !isStaleRunning) {
       return res.status(400).json({ error: `Cannot start run in status "${full.run.status}"` });
+    }
+
+    if (isStaleRunning) {
+      await supabase
+        .from('task_steps')
+        .update({ status: 'pending', updated_at: new Date().toISOString() })
+        .eq('run_id', req.params.id)
+        .eq('status', 'running');
     }
 
     await supabase
@@ -288,7 +302,7 @@ router.post('/:id/run', async (req, res, next) => {
   }
 });
 
-router.post('/:id/approve', validateBody(approvalSchema), async (req, res, next) => {
+router.post('/:id/approve', validateUuidParam('id'), validateBody(approvalSchema), async (req, res, next) => {
   try {
     const result = await resolveApproval({
       runId: req.params.id,
@@ -303,7 +317,7 @@ router.post('/:id/approve', validateBody(approvalSchema), async (req, res, next)
   }
 });
 
-router.post('/:id/rerun', async (req, res, next) => {
+router.post('/:id/rerun', validateUuidParam('id'), aiLimiter, async (req, res, next) => {
   try {
     const supabase = getSupabaseClient();
     const original = await fetchFullRun(supabase, req.params.id, req.user.id);
@@ -323,7 +337,7 @@ router.post('/:id/rerun', async (req, res, next) => {
       existingSchedules: existingSchedules || []
     });
 
-    const { data: newRun, error: runErr } = await supabase
+    let { data: newRun, error: runErr } = await supabase
       .from('task_runs')
       .insert({
         user_id: req.user.id,
@@ -334,6 +348,22 @@ router.post('/:id/rerun', async (req, res, next) => {
       })
       .select()
       .single();
+
+    if (runErr && runErr.code === '23514' && original.run.mode === 'tutor') {
+      const retry = await supabase
+        .from('task_runs')
+        .insert({
+          user_id: req.user.id,
+          mode: 'research',
+          goal_text: original.run.goal_text,
+          status: 'planned',
+          parent_run_id: original.run.id
+        })
+        .select()
+        .single();
+      newRun = retry.data;
+      runErr = retry.error;
+    }
 
     if (runErr) throw runErr;
 

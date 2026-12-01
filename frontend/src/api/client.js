@@ -18,9 +18,18 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
+    const reqUrl = String(err.config?.url || '');
+    const isAuthAttempt =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/register') ||
+      reqUrl.includes('/auth/change-password');
+
+    if (err.response?.status === 401 && !isAuthAttempt) {
       localStorage.removeItem('taskflow_token');
       localStorage.removeItem('taskflow_user');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('taskflow:unauthorized'));
+      }
     }
     return Promise.reject(err);
   }

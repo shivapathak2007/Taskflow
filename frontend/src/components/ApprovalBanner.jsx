@@ -17,6 +17,10 @@ export default function ApprovalBanner({ step, onDecision, submitting }) {
   const handleApprove = () => {
     try {
       const parsed = JSON.parse(argsText);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        setJsonError('Action Payload must be a JSON object ({ ... }).');
+        return;
+      }
       setJsonError('');
       onDecision(step.id, 'approve', parsed);
     } catch (err) {

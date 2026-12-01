@@ -8,7 +8,7 @@ const TYPE_META = {
   email_outbox: { label: 'Email Invite', icon: Mail, badge: 'bg-[#eff0ff] dark:bg-indigo-500/20 text-[#4e55e8] dark:text-indigo-300' }
 };
 
-export default function SavedItemsPanel({ items, onDelete }) {
+export default function SavedItemsPanel({ items, onDelete, deletingId }) {
   if (!items || items.length === 0) {
     return (
       <div className="p-8 text-center text-xs text-[#7c8797] dark:text-slate-400 border border-dashed border-[#dfe3ea] dark:border-slate-700 rounded-xl bg-[#fafbfe] dark:bg-slate-900/50">
@@ -28,18 +28,19 @@ export default function SavedItemsPanel({ items, onDelete }) {
             className="min-w-0 p-4 rounded-xl bg-white dark:bg-slate-900 border border-[#e8ebf0] dark:border-slate-800 space-y-2.5 shadow-sm"
           >
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
                 <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${meta.badge}`}>
                   <Icon className="w-3.5 h-3.5" />
                   {meta.label}
                 </span>
-                <h4 className="text-sm font-bold text-[#17202d] dark:text-white break-words">{item.title}</h4>
+                <h4 className="text-sm font-bold text-[#17202d] dark:text-white break-words [overflow-wrap:anywhere] min-w-0">{item.title}</h4>
               </div>
               <button
                 type="button"
+                disabled={deletingId === item.id}
                 onClick={() => onDelete(item.id)}
                 title="Delete saved item"
-                className="p-1.5 rounded-lg hover:bg-[#fdecec] dark:hover:bg-rose-500/20 text-[#8d97a5] dark:text-slate-400 hover:text-[#ba4d52] dark:hover:text-rose-300 shrink-0 transition"
+                className="p-1.5 rounded-lg hover:bg-[#fdecec] dark:hover:bg-rose-500/20 disabled:opacity-40 text-[#8d97a5] dark:text-slate-400 hover:text-[#ba4d52] dark:hover:text-rose-300 shrink-0 transition"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>

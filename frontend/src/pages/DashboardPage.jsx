@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   ArrowUpRight,
@@ -92,7 +92,8 @@ function formatRunStatusBadge(status) {
 }
 
 export default function DashboardPage() {
-  const { user, logout } = useAuth();
+  const { user, logout, connectionWarning, clearConnectionWarning } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [mode, setMode] = useState('auto');
   const [goalText, setGoalText] = useState('');
   const [activeTab, setActiveTab] = useState('plan');
@@ -105,10 +106,14 @@ export default function DashboardPage() {
   const [historyFilter, setHistoryFilter] = useState('');
   const [health, setHealth] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const goalInputRef = useRef(null);
+  const busyRef = useRef(false);
+  const deletingIdsRef = useRef(new Set());
+  const activeRunIdRef = useRef(null);
 
   useEffect(() => {
     document.title = 'Command Center — TaskFlow AI';
@@ -141,9 +146,10 @@ export default function DashboardPage() {
     loadSidebarData();
   }, []);
 
-  const loadRun = async (runId) => {
+  const loadRun = async (runId, { updateUrl = true } = {}) => {
     try {
       const res = await api.get(`/tasks/${runId}`);
+      activeRunIdRef.current = res.data.run.id;
       setCurrentRun(res.data.run);
       setSteps(res.data.steps || []);
       setTraces(res.data.traces || []);
@@ -153,18 +159,48 @@ export default function DashboardPage() {
           answer: res.data.run.summary_json.tutor_response
         });
         setActiveTab('tutor');
+      } else {
+        setTutorResult(null);
+      }
+      if (updateUrl) {
+        setSearchParams({ run: res.data.run.id });
       }
       setMobileMenuOpen(false);
     } catch (err) {
+      const status = err?.response?.status;
+      if (status === 400 || status === 404) {
+        activeRunIdRef.current = null;
+        setSearchParams({}, { replace: true });
+      }
       setError(extractApiError(err, 'Failed to load task run'));
     }
   };
 
+  const urlRunId = searchParams.get('run');
+  useEffect(() => {
+    if (!urlRunId) {
+      if (activeRunIdRef.current) {
+        activeRunIdRef.current = null;
+        setCurrentRun(null);
+        setSteps([]);
+        setTraces([]);
+        setTutorResult(null);
+      }
+      return;
+    }
+    if (urlRunId !== activeRunIdRef.current) {
+      activeRunIdRef.current = urlRunId;
+      loadRun(urlRunId, { updateUrl: false });
+    }
+  }, [urlRunId]);
+
   useEffect(() => {
     if (!currentRun || currentRun.status !== 'running') return undefined;
+    let pollFailures = 0;
     const timer = setInterval(async () => {
       try {
         const res = await api.get(`/tasks/${currentRun.id}`);
+        pollFailures = 0;
         setCurrentRun(res.data.run);
         setSteps(res.data.steps || []);
         setTraces(res.data.traces || []);
@@ -175,10 +211,18 @@ export default function DashboardPage() {
             setSuccess('Agent completed all steps. Review your Final Summary.');
           } else if (res.data.run.status === 'awaiting_approval') {
             setSuccess('Agent paused at Approval Gate for your review.');
+          } else if (res.data.run.status === 'failed') {
+            setError('Agent run finished with errors. Check Agent Trace for details.');
           }
         }
-      } catch {
-        // ignore transient poll errors
+      } catch (err) {
+        pollFailures += 1;
+        if (pollFailures >= 10) {
+          clearInterval(timer);
+          setError('Lost connection while polling run progress. Please refresh the page once backend recovers.');
+        } else if (pollFailures >= 3) {
+          setError(`Live status check interrupted (${extractApiError(err, 'network error')}). Retrying...`);
+        }
       }
     }, 1500);
     return () => clearInterval(timer);
@@ -186,30 +230,45 @@ export default function DashboardPage() {
 
   const handleGeneratePlan = async (e) => {
     e.preventDefault();
-    if (goalText.trim().length < 5) {
+    if (busyRef.current) return;
+    const trimmed = goalText.trim();
+    if (trimmed.length < 5) {
       setError('Please enter a goal of at least 5 characters.');
       return;
     }
+    if (trimmed.length > 1000) {
+      setError('Goal must be 1,000 characters or fewer.');
+      return;
+    }
+    busyRef.current = true;
     setError('');
     setSuccess('');
     setBusy(true);
     try {
-      const res = await api.post('/tasks/plan', { goal_text: goalText.trim(), mode });
+      const res = await api.post('/tasks/plan', { goal_text: trimmed, mode });
+      activeRunIdRef.current = res.data.run.id;
       setCurrentRun(res.data.run);
       setSteps(res.data.steps || []);
       setTraces(res.data.traces || []);
+      setTutorResult(null);
       setActiveTab('plan');
+      setSearchParams({ run: res.data.run.id });
       setSuccess('Task plan generated. Edit steps below or click Approve Plan & Run.');
       await loadSidebarData();
     } catch (err) {
       setError(extractApiError(err, 'Failed to generate plan'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleSaveAndRun = async () => {
-    if (!currentRun) return;
+    if (!currentRun || busyRef.current) return;
+    if (steps.length > 10) {
+      setError('Maximum 10 steps allowed per plan.');
+      return;
+    }
     const invalidStep = steps.find(
       (s) => s.title.trim().length < 2 || s.description.trim().length < 2
     );
@@ -218,6 +277,7 @@ export default function DashboardPage() {
       return;
     }
 
+    busyRef.current = true;
     setError('');
     setSuccess('');
     setBusy(true);
@@ -233,18 +293,21 @@ export default function DashboardPage() {
         }))
       });
       await api.post(`/tasks/${currentRun.id}/run`);
-      await loadRun(currentRun.id);
+      setCurrentRun((prev) => (prev ? { ...prev, status: 'running' } : prev));
+      await loadRun(currentRun.id, { updateUrl: false });
       setSuccess('Autonomous execution started.');
       await loadSidebarData();
     } catch (err) {
       setError(extractApiError(err, 'Failed to start execution'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleApprovalDecision = async (stepId, decision, editedArgs) => {
-    if (!currentRun) return;
+    if (!currentRun || busyRef.current) return;
+    busyRef.current = true;
     setError('');
     setSuccess('');
     setBusy(true);
@@ -254,7 +317,7 @@ export default function DashboardPage() {
         decision,
         edited_args: editedArgs
       });
-      await loadRun(currentRun.id);
+      await loadRun(currentRun.id, { updateUrl: false });
       setSuccess(
         decision === 'approve'
           ? 'Action approved. Resuming agent execution...'
@@ -264,33 +327,43 @@ export default function DashboardPage() {
     } catch (err) {
       setError(extractApiError(err, 'Approval decision failed'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleRerun = async (runId) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setError('');
     setSuccess('');
     setBusy(true);
     try {
       const res = await api.post(`/tasks/${runId}/rerun`);
+      activeRunIdRef.current = res.data.run.id;
       setCurrentRun(res.data.run);
       setSteps(res.data.steps || []);
       setTraces(res.data.traces || []);
+      setTutorResult(null);
       setGoalText(res.data.run.goal_text);
       setMode(res.data.run.mode);
       setActiveTab('plan');
+      setSearchParams({ run: res.data.run.id });
       setMobileMenuOpen(false);
       setSuccess('Cloned goal into a fresh editable plan.');
       await loadSidebarData();
     } catch (err) {
       setError(extractApiError(err, 'Failed to rerun goal'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleDeleteSavedItem = async (itemId) => {
+    if (deletingIdsRef.current.has(itemId)) return;
+    deletingIdsRef.current.add(itemId);
+    setDeletingId(itemId);
     setError('');
     try {
       await api.delete(`/tasks/saved-items/${itemId}`);
@@ -298,29 +371,37 @@ export default function DashboardPage() {
       setSuccess('Saved item deleted.');
     } catch (err) {
       setError(extractApiError(err, 'Failed to delete saved item'));
+    } finally {
+      deletingIdsRef.current.delete(itemId);
+      setDeletingId(null);
     }
   };
 
   const handleAskTutor = async (question, level) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setError('');
     setSuccess('');
     setBusy(true);
     try {
       const res = await api.post('/tutor/ask', { question, level });
+      await loadRun(res.data.run_id);
       setTutorResult(res.data);
       setTraces(res.data.traces || []);
-      await loadRun(res.data.run_id);
       setActiveTab('tutor');
       setSuccess('Verified answer generated from live web sources.');
       await loadSidebarData();
     } catch (err) {
       setError(extractApiError(err, 'AI Tutor failed to answer'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleSaveTutorNotes = async (payload) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setError('');
     setBusy(true);
     try {
@@ -330,11 +411,18 @@ export default function DashboardPage() {
     } catch (err) {
       setError(extractApiError(err, 'Failed to save study notes'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const resetToWorkspaceHome = () => {
+    activeRunIdRef.current = null;
+    setCurrentRun(null);
+    setSteps([]);
+    setTraces([]);
+    setTutorResult(null);
+    setSearchParams({});
     setMobileMenuOpen(false);
     setActiveTab('plan');
     setError('');
@@ -684,6 +772,18 @@ export default function DashboardPage() {
               </div>
             )}
 
+            {connectionWarning && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-[#fff1dc] dark:bg-amber-500/15 border border-[#f4d7aa] dark:border-amber-500/30 text-[#b46a11] dark:text-amber-300 text-xs font-semibold flex items-center justify-between gap-2"
+              >
+                <span className="break-words">{connectionWarning}</span>
+                <button type="button" onClick={clearConnectionWarning} aria-label="Dismiss connection warning">
+                  <X className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"
@@ -734,23 +834,28 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row gap-2.5">
-                    <textarea
-                      ref={goalInputRef}
-                      id="goal-input"
-                      rows={2}
-                      value={goalText}
-                      onChange={(e) => setGoalText(e.target.value)}
-                      className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-sm text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900 min-w-0"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy || !goalText.trim()}
-                      className="relay-primary-btn inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg disabled:opacity-50 text-xs font-bold text-white shrink-0"
-                    >
-                      <Wand2 className="w-4 h-4" />
-                      {busy ? 'Working...' : 'Generate Plan'}
-                    </button>
+                  <div className="space-y-1">
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <textarea
+                        ref={goalInputRef}
+                        id="goal-input"
+                        rows={2}
+                        value={goalText}
+                        onChange={(e) => setGoalText(e.target.value)}
+                        className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-sm text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900 min-w-0"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || !goalText.trim()}
+                        className="relay-primary-btn inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg disabled:opacity-50 text-xs font-bold text-white shrink-0"
+                      >
+                        <Wand2 className="w-4 h-4" />
+                        {busy ? 'Working...' : 'Generate Plan'}
+                      </button>
+                    </div>
+                    <div className={`text-[10px] font-mono text-right ${goalText.trim().length > 1000 ? 'text-[#ba4d52] dark:text-rose-400 font-bold' : 'text-[#8d97a5] dark:text-slate-500'}`}>
+                      {goalText.trim().length} / 1000
+                    </div>
                   </div>
                 </form>
 
@@ -790,7 +895,7 @@ export default function DashboardPage() {
                           replans: {currentRun.replan_count}
                         </span>
                       </div>
-                      <p className="text-xs text-[#475467] dark:text-slate-300 font-medium break-words w-full">
+                      <p className="text-xs text-[#475467] dark:text-slate-300 font-medium break-words [overflow-wrap:anywhere] w-full">
                         {currentRun.goal_text}
                       </p>
                     </div>
@@ -845,6 +950,7 @@ export default function DashboardPage() {
                         onAskTutor={handleAskTutor}
                         onSaveNotes={handleSaveTutorNotes}
                         onInspectTrace={() => setActiveTab('trace')}
+                        onValidationError={setError}
                         tutorResult={tutorResult}
                         busy={busy}
                       />
@@ -861,7 +967,11 @@ export default function DashboardPage() {
                     )}
 
                     {activeTab === 'saved' && (
-                      <SavedItemsPanel items={savedItems} onDelete={handleDeleteSavedItem} />
+                      <SavedItemsPanel
+                        items={savedItems}
+                        onDelete={handleDeleteSavedItem}
+                        deletingId={deletingId}
+                      />
                     )}
                   </div>
                 </div>

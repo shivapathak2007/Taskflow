@@ -14,7 +14,7 @@ const tutorAnswerSchema = z.object({
         question: z.string(),
         options: z.array(z.string()).min(2).max(4),
         correct_index: z.number().int().min(0).max(3),
-        explanation: z.string()
+        explanation: z.string().nullish().transform((v) => v || '')
       })
     )
     .default([]),
@@ -23,7 +23,7 @@ const tutorAnswerSchema = z.object({
       z.object({
         title: z.string(),
         url: z.string(),
-        relevance_note: z.string()
+        relevance_note: z.string().nullish().transform((v) => v || 'Verified web source')
       })
     )
     .default([]),

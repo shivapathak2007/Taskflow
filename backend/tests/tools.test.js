@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import { runCalculatorTool } from '../src/tools/calculator.js';
 import { findScheduleConflicts } from '../src/tools/schedule.js';
-import { runFetchWebpageTool } from '../src/tools/webpage.js';
+import { runFetchWebpageTool, isSafePublicUrl } from '../src/tools/webpage.js';
 import { invokeToolWithRetry, TOOL_REGISTRY } from '../src/tools/index.js';
 import { matchesPreviousPasswordHash } from '../src/routes/auth.js';
+import { validateUuidParam } from '../src/middleware/validate.js';
+import { createRateLimiter } from '../src/middleware/rateLimit.js';
 
 test('calculator_budget passes when total is within budget', async () => {
   const res = await runCalculatorTool({
@@ -88,4 +90,80 @@ test('matchesPreviousPasswordHash detects reused current or previous passwords',
   assert.equal(await matchesPreviousPasswordHash('FirstPass123!', h2, [h1]), true);
   assert.equal(await matchesPreviousPasswordHash('SecondPass456!', h2, [h1]), true);
   assert.equal(await matchesPreviousPasswordHash('BrandNew789!', h2, [h1]), false);
+});
+
+test('isSafePublicUrl rejects private, metadata, local, and IPv6 ULA/link-local addresses', () => {
+  assert.equal(isSafePublicUrl('http://0.0.0.0:5000'), false);
+  assert.equal(isSafePublicUrl('http://169.254.169.254/latest/meta-data'), false);
+  assert.equal(isSafePublicUrl('http://service.internal/secret'), false);
+  assert.equal(isSafePublicUrl('http://printer.local/'), false);
+  assert.equal(isSafePublicUrl('http://[fe80::1]/'), false);
+  assert.equal(isSafePublicUrl('http://[fd12:3456:789a::1]/'), false);
+  assert.equal(isSafePublicUrl('ftp://example.com/file'), false);
+  assert.equal(isSafePublicUrl('https://example.com/docs'), true);
+});
+
+test('validateUuidParam rejects non-UUIDs with 400 and allows valid UUID v4', () => {
+  const mw = validateUuidParam('id');
+  let nextCalled = false;
+  let statusCode = null;
+  let jsonBody = null;
+
+  const makeRes = () => ({
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(body) {
+      jsonBody = body;
+      return this;
+    }
+  });
+
+  mw({ params: { id: 'not-a-uuid' } }, makeRes(), () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, false);
+  assert.equal(statusCode, 400);
+  assert.match(jsonBody.error, /Invalid id/i);
+
+  nextCalled = false;
+  statusCode = null;
+  mw({ params: { id: '550e8400-e29b-41d4-a716-446655440000' } }, makeRes(), () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
+  assert.equal(statusCode, null);
+});
+
+test('createRateLimiter enforces maxRequests and returns 429 with Retry-After', () => {
+  const limiter = createRateLimiter({ windowMs: 60000, maxRequests: 2, message: 'Limit hit' });
+  let passed = 0;
+  let statusCode = null;
+  let retryAfter = null;
+  let body = null;
+
+  const req = { ip: '203.0.113.10' };
+  const res = {
+    setHeader(k, v) {
+      if (k === 'Retry-After') retryAfter = v;
+    },
+    status(c) {
+      statusCode = c;
+      return this;
+    },
+    json(b) {
+      body = b;
+      return this;
+    }
+  };
+
+  limiter(req, res, () => { passed += 1; });
+  limiter(req, res, () => { passed += 1; });
+  limiter(req, res, () => { passed += 1; });
+
+  assert.equal(passed, 2);
+  assert.equal(statusCode, 429);
+  assert.ok(Number(retryAfter) >= 1);
+  assert.equal(body.error, 'Limit hit');
 });

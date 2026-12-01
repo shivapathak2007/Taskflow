@@ -6,10 +6,15 @@ import { generateReplan } from './replanner.js';
 import { generateFinalSummary } from './summarizer.js';
 
 const MAX_REPLANS = 3;
+const MAX_ITERATIONS = 15;
 const activeRuns = new Set();
 
+export function isRunActive(runId) {
+  return activeRuns.has(runId);
+}
+
 const preparedArgsSchema = z.object({
-  args: z.record(z.any())
+  args: z.record(z.string(), z.any())
 });
 
 const synthesizeOutputSchema = z.object({
@@ -25,7 +30,7 @@ const synthesizeOutputSchema = z.object({
       })
     )
     .nullish(),
-  event_details: z.record(z.any()).nullish()
+  event_details: z.record(z.string(), z.any()).nullish()
 });
 
 async function appendTrace(supabase, runId, stepId, eventType, payload) {
@@ -178,7 +183,10 @@ export async function runTaskLoop(runId, userId) {
       .update({ status: 'running', updated_at: new Date().toISOString() })
       .eq('id', runId);
 
-    while (true) {
+    let iterations = 0;
+    let exitedCleanly = false;
+    while (iterations < MAX_ITERATIONS) {
+      iterations += 1;
       const { data: run, error: runErr } = await supabase
         .from('task_runs')
         .select('*')
@@ -197,6 +205,7 @@ export async function runTaskLoop(runId, userId) {
       const nextStep = steps.find((s) => s.status === 'pending');
       if (!nextStep) {
         await finalizeRun(supabase, run, steps);
+        exitedCleanly = true;
         break;
       }
 
@@ -208,18 +217,28 @@ export async function runTaskLoop(runId, userId) {
         .eq('id', nextStep.id);
 
       let preparedArgs = nextStep.tool_args || {};
-      try {
-        preparedArgs = await prepareStepArgs({
-          goalText: run.goal_text,
-          mode: run.mode,
-          step: nextStep,
-          completedSteps
-        });
-      } catch (prepErr) {
-        await appendTrace(supabase, runId, nextStep.id, 'error', {
-          phase: 'prepare_args',
-          message: prepErr.message
-        });
+      const hasPrebuiltArgs =
+        preparedArgs && typeof preparedArgs === 'object' && Object.keys(preparedArgs).length > 0;
+      const canSkipPrepare =
+        completedSteps.length === 0 &&
+        hasPrebuiltArgs &&
+        nextStep.tool_name !== 'commit_or_send_action' &&
+        nextStep.tool_name !== 'llm_synthesize';
+
+      if (!canSkipPrepare) {
+        try {
+          preparedArgs = await prepareStepArgs({
+            goalText: run.goal_text,
+            mode: run.mode,
+            step: nextStep,
+            completedSteps
+          });
+        } catch (prepErr) {
+          await appendTrace(supabase, runId, nextStep.id, 'error', {
+            phase: 'prepare_args',
+            message: prepErr.message
+          });
+        }
       }
 
       if (nextStep.requires_approval) {
@@ -241,6 +260,7 @@ export async function runTaskLoop(runId, userId) {
           tool_name: nextStep.tool_name,
           proposed_args: preparedArgs
         });
+        exitedCleanly = true;
         break;
       }
 
@@ -332,6 +352,16 @@ export async function runTaskLoop(runId, userId) {
           });
         }
       }
+    }
+
+    if (!exitedCleanly) {
+      await appendTrace(supabase, runId, null, 'error', {
+        message: `Execution stopped after reaching maximum iteration limit (${MAX_ITERATIONS})`
+      });
+      await supabase
+        .from('task_runs')
+        .update({ status: 'failed', updated_at: new Date().toISOString() })
+        .eq('id', runId);
     }
   } catch (err) {
     console.error(`Run loop error for ${runId}:`, err);

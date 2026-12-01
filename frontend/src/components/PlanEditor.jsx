@@ -86,6 +86,7 @@ export default function PlanEditor({
   };
 
   const addStep = () => {
+    if (steps.length >= 10) return;
     onChangeSteps([
       ...steps,
       {
@@ -120,7 +121,9 @@ export default function PlanEditor({
             <button
               type="button"
               onClick={addStep}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#e8ebf0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#f7f8fa] dark:hover:bg-slate-700 text-xs font-semibold text-[#17202d] dark:text-slate-100 transition"
+              disabled={steps.length >= 10}
+              title={steps.length >= 10 ? 'Maximum 10 steps allowed' : 'Add step'}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#e8ebf0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#f7f8fa] dark:hover:bg-slate-700 disabled:opacity-40 text-xs font-semibold text-[#17202d] dark:text-slate-100 transition"
             >
               <Plus className="w-3.5 h-3.5 text-[#4e55e8] dark:text-indigo-400" />
               Add Step
@@ -148,26 +151,27 @@ export default function PlanEditor({
               className="p-3.5 sm:p-4 hover:bg-[#fafaff] dark:hover:bg-slate-800/40 transition space-y-2.5 min-w-0"
             >
               <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-                <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+                <div className="flex items-center gap-2.5 flex-1 min-w-[160px]">
                   <span className="w-7 h-7 rounded-lg bg-[#eff0ff] dark:bg-indigo-500/20 text-[#4e55e8] dark:text-indigo-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                   {isEditable ? (
                     <input
                       type="text"
+                      maxLength={140}
                       aria-label={`Step ${idx + 1} title`}
                       value={step.title}
                       onChange={(e) => updateStep(idx, { title: e.target.value })}
                       className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-xs font-bold text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
                     />
                   ) : (
-                    <span className="text-[13px] font-bold text-[#17202d] dark:text-slate-100 break-words">
+                    <span className="text-[13px] font-bold text-[#17202d] dark:text-slate-100 break-words [overflow-wrap:anywhere] min-w-0">
                       {step.title}
                     </span>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0">
                   {step.requires_approval && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#fff1dc] dark:bg-amber-500/20 text-[#b46a11] dark:text-amber-300 text-[10px] font-bold">
                       <ShieldAlert className="w-3 h-3" />
@@ -217,19 +221,20 @@ export default function PlanEditor({
               </div>
 
               {isEditable ? (
-                <div className="grid sm:grid-cols-[1fr_200px] gap-2 pl-0 sm:pl-9">
+                <div className="grid sm:grid-cols-[1fr_200px] gap-2 pl-0 sm:pl-9 min-w-0">
                   <input
                     type="text"
+                    maxLength={600}
                     aria-label={`Step ${idx + 1} description`}
                     value={step.description}
                     onChange={(e) => updateStep(idx, { description: e.target.value })}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-xs text-[#475467] dark:text-slate-300 focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
+                    className="min-w-0 px-2.5 py-1.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-xs text-[#475467] dark:text-slate-300 focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
                   />
                   <select
                     aria-label={`Step ${idx + 1} tool`}
                     value={step.tool_name}
                     onChange={(e) => updateStep(idx, { tool_name: e.target.value })}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-xs font-mono text-[#4e55e8] dark:text-indigo-300 focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
+                    className="min-w-0 px-2.5 py-1.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-xs font-mono text-[#4e55e8] dark:text-indigo-300 focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
                   >
                     {AVAILABLE_TOOLS.map((t) => (
                       <option key={t} value={t}>
@@ -239,9 +244,9 @@ export default function PlanEditor({
                   </select>
                 </div>
               ) : (
-                <div className="pl-0 sm:pl-9 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#667284] dark:text-slate-400">
-                    <span>{step.description}</span>
+                <div className="pl-0 sm:pl-9 space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#667284] dark:text-slate-400 min-w-0">
+                    <span className="break-words [overflow-wrap:anywhere]">{step.description}</span>
                     <span className="px-2 py-0.5 rounded-md bg-[#eff0ff] dark:bg-indigo-500/20 text-[#4e55e8] dark:text-indigo-300 font-mono text-[10px] font-medium">
                       {step.tool_name}
                     </span>
