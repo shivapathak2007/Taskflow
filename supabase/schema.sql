@@ -8,6 +8,20 @@ create table if not exists public.users (
   name text not null,
   email text unique not null,
   password_hash text not null,
+  previous_password_hashes jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- Safe migration if users table already exists without previous_password_hashes
+alter table public.users
+  add column if not exists previous_password_hashes jsonb not null default '[]'::jsonb;
+
+create table if not exists public.password_resets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  code_hash text not null,
+  expires_at timestamptz not null,
+  used boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -73,6 +87,7 @@ create table if not exists public.saved_items (
   created_at timestamptz not null default now()
 );
 
+create index if not exists idx_password_resets_user_created on public.password_resets(user_id, created_at desc);
 create index if not exists idx_task_runs_user_created on public.task_runs(user_id, created_at desc);
 create index if not exists idx_task_steps_run_order on public.task_steps(run_id, step_order);
 create index if not exists idx_trace_events_run_created on public.trace_events(run_id, created_at asc);

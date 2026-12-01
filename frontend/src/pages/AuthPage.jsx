@@ -5,20 +5,25 @@ import {
   Calendar,
   CheckCircle2,
   FileText,
+  KeyRound,
   PartyPopper,
   ShieldCheck,
   Sparkles,
   X
 } from 'lucide-react';
+import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import Footer from '../components/Footer';
 import ThemeToggle from '../components/ThemeToggle';
 
 export default function AuthPage() {
-  const [isRegister, setIsRegister] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register' | 'forgot'
+  const [resetStage, setResetStage] = useState('request'); // 'request' | 'verify'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -26,10 +31,14 @@ export default function AuthPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    document.title = isRegister
-      ? 'Create Account — TaskFlow AI'
-      : 'Sign In — TaskFlow AI';
-  }, [isRegister]);
+    if (authMode === 'register') {
+      document.title = 'Create Account — TaskFlow AI';
+    } else if (authMode === 'forgot') {
+      document.title = 'Reset Password — TaskFlow AI';
+    } else {
+      document.title = 'Sign In — TaskFlow AI';
+    }
+  }, [authMode]);
 
   useEffect(() => {
     if (user) {
@@ -37,12 +46,61 @@ export default function AuthPage() {
     }
   }, [user, navigate]);
 
+  const switchMode = (nextMode) => {
+    setAuthMode(nextMode);
+    setResetStage('request');
+    setError('');
+    setSuccess('');
+  };
+
+  const formatErr = (err, fallback) => {
+    const apiDetails = err.response?.data?.details;
+    const detailText =
+      Array.isArray(apiDetails) && apiDetails.length
+        ? `: ${apiDetails.map((d) => d.message).join(', ')}`
+        : '';
+    return (err.response?.data?.error || err.message || fallback) + detailText;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
 
-    if (isRegister && name.trim().length < 2) {
+    if (authMode === 'forgot') {
+      setSubmitting(true);
+      try {
+        if (resetStage === 'request') {
+          const res = await api.post('/auth/forgot-password', { email: email.trim() });
+          setSuccess(res.data.message);
+          setResetStage('verify');
+        } else {
+          if (newPassword.length < 6) {
+            setError('New password must be at least 6 characters.');
+            setSubmitting(false);
+            return;
+          }
+          const res = await api.post('/auth/reset-password', {
+            email: email.trim(),
+            code: resetCode.trim(),
+            newPassword
+          });
+          setSuccess(res.data.message);
+          setPassword('');
+          setResetCode('');
+          setNewPassword('');
+          setAuthMode('login');
+          setResetStage('request');
+        }
+      } catch (err) {
+        setError(formatErr(err, 'Password reset failed'));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (authMode === 'register' && name.trim().length < 2) {
       setError('Please enter your full name (at least 2 characters).');
       return;
     }
@@ -53,7 +111,7 @@ export default function AuthPage() {
 
     setSubmitting(true);
     try {
-      if (isRegister) {
+      if (authMode === 'register') {
         await register(name.trim(), email.trim(), password);
         setSuccess('Account created. Redirecting to command center...');
       } else {
@@ -62,12 +120,7 @@ export default function AuthPage() {
       }
       navigate('/');
     } catch (err) {
-      const apiDetails = err.response?.data?.details;
-      const detailText =
-        Array.isArray(apiDetails) && apiDetails.length
-          ? `: ${apiDetails.map((d) => d.message).join(', ')}`
-          : '';
-      setError((err.response?.data?.error || err.message || 'Authentication failed') + detailText);
+      setError(formatErr(err, 'Authentication failed'));
     } finally {
       setSubmitting(false);
     }
@@ -144,16 +197,26 @@ export default function AuthPage() {
           <div className="relay-card p-6 sm:p-8 min-w-0">
             <div className="flex items-center gap-3 mb-6">
               <Link to="/" className="w-9 h-9 rounded-xl relay-brandmark text-white grid place-items-center shrink-0">
-                <ArrowUpRight className="w-4 h-4" />
+                {authMode === 'forgot' ? (
+                  <KeyRound className="w-4 h-4" />
+                ) : (
+                  <ArrowUpRight className="w-4 h-4" />
+                )}
               </Link>
               <div>
                 <h2 className="text-lg font-extrabold text-[#17202d] dark:text-white">
-                  {isRegister ? 'Create your workspace' : 'Sign in to TaskFlow AI'}
+                  {authMode === 'register'
+                    ? 'Create your workspace'
+                    : authMode === 'forgot'
+                      ? 'Reset your password'
+                      : 'Sign in to TaskFlow AI'}
                 </h2>
                 <p className="text-xs text-[#7c8797] dark:text-slate-400">
-                  {isRegister
+                  {authMode === 'register'
                     ? 'Register with Supabase and JWT authentication'
-                    : 'Access your agent runs, traces, and saved outputs'}
+                    : authMode === 'forgot'
+                      ? 'Verify via email OTP and choose a new password (old passwords cannot be reused)'
+                      : 'Access your agent runs, traces, and saved outputs'}
                 </p>
               </div>
             </div>
@@ -165,7 +228,7 @@ export default function AuthPage() {
               >
                 <span className="inline-flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  {success}
+                  <span>{success}</span>
                 </span>
                 <button type="button" onClick={() => setSuccess('')} aria-label="Dismiss success message">
                   <X className="w-4 h-4" />
@@ -186,7 +249,7 @@ export default function AuthPage() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {isRegister && (
+              {authMode === 'register' && (
                 <div>
                   <label htmlFor="auth-name" className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1.5">
                     Full Name
@@ -218,45 +281,126 @@ export default function AuthPage() {
                 />
               </div>
 
-              <div>
-                <label htmlFor="auth-password" className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1.5">
-                  Password
-                </label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete={isRegister ? 'new-password' : 'current-password'}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-sm text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
-                />
-                <p className="text-[11px] text-[#8d97a5] dark:text-slate-500 mt-1">Minimum 6 characters.</p>
-              </div>
+              {authMode === 'forgot' ? (
+                resetStage === 'verify' && (
+                  <>
+                    <div>
+                      <label htmlFor="reset-code" className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1.5">
+                        6-Digit Reset Code
+                      </label>
+                      <input
+                        id="reset-code"
+                        type="text"
+                        required
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={resetCode}
+                        onChange={(e) => setResetCode(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-sm font-mono text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="new-password" className="block text-xs font-bold text-[#334155] dark:text-slate-300 mb-1.5">
+                        New Password
+                      </label>
+                      <input
+                        id="new-password"
+                        type="password"
+                        required
+                        minLength={6}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        autoComplete="new-password"
+                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-sm text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
+                      />
+                      <p className="text-[11px] text-[#8d97a5] dark:text-slate-500 mt-1">
+                        Minimum 6 characters. Cannot reuse previous passwords.
+                      </p>
+                    </div>
+                  </>
+                )
+              ) : (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="auth-password" className="block text-xs font-bold text-[#334155] dark:text-slate-300">
+                      Password
+                    </label>
+                    {authMode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => switchMode('forgot')}
+                        className="text-[11px] font-bold text-[#4e55e8] dark:text-indigo-400 hover:text-[#3b42c4] dark:hover:text-indigo-300"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#f7f8fa] dark:bg-slate-950 border border-[#e8ebf0] dark:border-slate-700 text-sm text-[#17202d] dark:text-white focus:outline-none focus:border-[#4e55e8] focus:bg-white dark:focus:bg-slate-900"
+                  />
+                  <p className="text-[11px] text-[#8d97a5] dark:text-slate-500 mt-1">Minimum 6 characters.</p>
+                </div>
+              )}
 
               <button
                 type="submit"
                 disabled={submitting}
                 className="relay-primary-btn w-full py-2.5 px-4 rounded-lg disabled:opacity-50 font-bold text-sm text-white"
               >
-                {submitting ? 'Please wait...' : isRegister ? 'Create Account' : 'Sign In'}
+                {submitting
+                  ? 'Please wait...'
+                  : authMode === 'register'
+                    ? 'Create Account'
+                    : authMode === 'forgot'
+                      ? resetStage === 'request'
+                        ? 'Send Reset Code'
+                        : 'Update Password'
+                      : 'Sign In'}
               </button>
             </form>
 
-            <div className="mt-5 text-center text-xs text-[#7c8797] dark:text-slate-400">
-              {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRegister(!isRegister);
-                  setError('');
-                  setSuccess('');
-                }}
-                className="text-[#4e55e8] dark:text-indigo-400 hover:text-[#3b42c4] dark:hover:text-indigo-300 font-bold"
-              >
-                {isRegister ? 'Sign in' : 'Create one'}
-              </button>
+            <div className="mt-5 text-center text-xs text-[#7c8797] dark:text-slate-400 space-y-2">
+              {authMode === 'forgot' ? (
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {resetStage === 'request' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetStage('verify');
+                        setError('');
+                      }}
+                      className="text-[#4e55e8] dark:text-indigo-400 hover:text-[#3b42c4] font-bold"
+                    >
+                      Already have a code?
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('login')}
+                    className="text-[#4e55e8] dark:text-indigo-400 hover:text-[#3b42c4] font-bold"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  {authMode === 'register' ? 'Already have an account?' : "Don't have an account?"}{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode(authMode === 'register' ? 'login' : 'register')}
+                    className="text-[#4e55e8] dark:text-indigo-400 hover:text-[#3b42c4] dark:hover:text-indigo-300 font-bold"
+                  >
+                    {authMode === 'register' ? 'Sign in' : 'Create one'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

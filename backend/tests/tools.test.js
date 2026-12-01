@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { runCalculatorTool } from '../src/tools/calculator.js';
 import { findScheduleConflicts } from '../src/tools/schedule.js';
 import { runFetchWebpageTool } from '../src/tools/webpage.js';
 import { invokeToolWithRetry, TOOL_REGISTRY } from '../src/tools/index.js';
+import { matchesPreviousPasswordHash } from '../src/routes/auth.js';
 
 test('calculator_budget passes when total is within budget', async () => {
   const res = await runCalculatorTool({
@@ -78,4 +80,12 @@ test('commit_or_send_action is marked risky and unknown tools return replanReaso
   const res = await invokeToolWithRetry('nonexistent_tool', {}, {});
   assert.equal(res.ok, false);
   assert.match(res.replanReason, /Unknown tool/);
+});
+
+test('matchesPreviousPasswordHash detects reused current or previous passwords', async () => {
+  const h1 = await bcrypt.hash('FirstPass123!', 4);
+  const h2 = await bcrypt.hash('SecondPass456!', 4);
+  assert.equal(await matchesPreviousPasswordHash('FirstPass123!', h2, [h1]), true);
+  assert.equal(await matchesPreviousPasswordHash('SecondPass456!', h2, [h1]), true);
+  assert.equal(await matchesPreviousPasswordHash('BrandNew789!', h2, [h1]), false);
 });
